@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 class ApiService {
-  static const String baseUrl = "http://192.168.0.108:8080"; // FastAPI URL
+  static const String baseUrl = "http://localhost:8080"; // FastAPI URL
 
   static Future<Map<String, dynamic>> predictNews(String newsText) async {
     final response = await http.post(
@@ -12,9 +12,9 @@ class ApiService {
     );
 
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
+      return jsonDecode(response.body) as Map<String, dynamic>;
     } else {
-      throw Exception("Failed to get prediction");
+      throw Exception("Failed to get prediction (${response.statusCode})");
     }
   }
 }

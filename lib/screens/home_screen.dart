@@ -1,8 +1,8 @@
+import 'package:fake_true_news/screens/apiservice_screen.dart';
 import 'package:fake_true_news/screens/news_screen.dart';
+import 'package:fake_true_news/theme/app_theme.dart';
+import 'package:fake_true_news/widgets/newsroom_backdrop.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
 import 'about_screen.dart';
 import 'history_screen.dart';
 import 'result_screen.dart';
@@ -15,15 +15,39 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  TextEditingController newsController = TextEditingController();
+  final TextEditingController newsController = TextEditingController();
   bool isLoading = false;
-  List<Map<String, String>> searchHistory = [];
+  final List<Map<String, dynamic>> searchHistory = [];
+
+  static const List<Map<String, String>> _sampleClaims = [
+    {
+      'label': 'Real 2026 News',
+      'text':
+          'NASA taps Northrop Grumman to get Artemis Orion closer to the moon',
+    },
+    {
+      'label': 'Viral Hoax',
+      'text':
+          'Aliens officially landed in Times Square yesterday and took over New York City Hall.',
+    },
+    {
+      'label': 'Classic Wire',
+      'text':
+          'WASHINGTON (Reuters) - The U.S. Senate passed an annual defense policy bill with bipartisan support on Wednesday.',
+    },
+  ];
+
+  @override
+  void dispose() {
+    newsController.dispose();
+    super.dispose();
+  }
 
   Future<void> checkNews() async {
-    String newsText = newsController.text.trim();
+    final String newsText = newsController.text.trim();
     if (newsText.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please enter some news text!")),
+        const SnackBar(content: Text('Please enter some news text!')),
       );
       return;
     }
@@ -33,149 +57,361 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     try {
-      var url = Uri.parse("http://localhost:8080/predict/");
-      var response = await http.post(
-        url,
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({"text": newsText}),
-      );
+      final data = await ApiService.predictNews(newsText);
+      if (!mounted) return;
 
-      if (response.statusCode == 200) {
-        var data = jsonDecode(response.body);
-        String prediction = data["prediction"];
+      final String prediction = (data['prediction'] ?? 'Unverified').toString();
+      final double? confidence = (data['confidence'] is num)
+          ? (data['confidence'] as num).toDouble()
+          : null;
+      final String explanation = (data['explanation'] ?? '').toString();
+      final String method = (data['method'] ?? '').toString();
+      final List<Map<String, dynamic>> sources = (data['sources'] is List)
+          ? (data['sources'] as List)
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList()
+          : [];
 
-        setState(() {
-          searchHistory.insert(0, {"text": newsText, "prediction": prediction});
-        });
+      final entry = {
+        'text': newsText,
+        'prediction': prediction,
+        'confidence': confidence,
+        'explanation': explanation,
+        'method': method,
+        'sources': sources,
+        'timestamp': DateTime.now(),
+      };
 
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => ResultScreen(prediction: prediction),
+      setState(() {
+        searchHistory.insert(0, entry);
+      });
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => ResultScreen(
+            prediction: prediction,
+            confidence: confidence,
+            explanation: explanation,
+            method: method,
+            sources: sources,
+            submittedText: newsText,
           ),
-        );
-      } else {
-        throw Exception("Failed to get response");
-      }
+        ),
+      );
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Error: ${e.toString()}")),
+        SnackBar(content: Text('Error: ${e.toString()}')),
       );
     }
 
+    if (!mounted) return;
     setState(() {
       isLoading = false;
     });
   }
 
+  Future<void> _openArchives() async {
+    final selected = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (context) => const NewsScreen()),
+    );
+    if (!mounted || selected == null || selected.trim().isEmpty) return;
+    setState(() {
+      newsController.text = selected.trim();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final int charCount = newsController.text.trim().length;
+    final int wordCount = newsController.text.trim().isEmpty
+        ? 0
+        : newsController.text.trim().split(RegExp(r'\s+')).length;
+
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        title: Text(
-          'Fake News Detector',
-          style: GoogleFonts.poppins(
-            fontWeight: FontWeight.bold,
-            fontSize: 22,
-            color: Colors.white,
-          ),
-        ),
-        centerTitle: true,
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-      ),
-      body: Stack(
-        children: [
-          Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Color(0xFF1D2671), Color(0xFFC33764)],
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
+      body: NewsroomBackdrop(
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeaderCard(),
+                    const SizedBox(height: 18),
+                    _buildInputCard(charCount, wordCount),
+                    const SizedBox(height: 18),
+                    _buildNavigationDock(),
+                  ],
+                ),
               ),
             ),
           ),
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 50),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Image.asset(
-                    'assets/images/img2.png',
-                    height: 180,
-                  ),
-                  const SizedBox(height: 20.0),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white38),
-                    ),
-                    child: TextField(
-                      controller: newsController,
-                      maxLines: 4,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: const InputDecoration(
-                        hintText: 'Paste the news article...',
-                        hintStyle: TextStyle(color: Colors.white70),
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.all(15),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeaderCard() {
+    return GlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+      child: Row(
+        children: [
+          Container(
+            width: 72,
+            height: 72,
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+            ),
+            child: Image.asset('assets/images/img2.png', fit: BoxFit.contain),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'Fake News Detector',
+                        style: AppTheme.mastheadStyle(fontSize: 26),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 20.0),
-                  ElevatedButton(
-                    onPressed: isLoading ? null : checkNews,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white.withOpacity(0.3),
-                      padding: const EdgeInsets.symmetric(horizontal: 50, vertical: 15),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
                       ),
-                      elevation: 6,
+                      decoration: BoxDecoration(
+                        color: AppTheme.realEmerald.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: AppTheme.realEmerald.withValues(alpha: 0.6),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: const BoxDecoration(
+                              color: AppTheme.realEmerald,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Live AI',
+                            style: AppTheme.bodyStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.realEmerald,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    child: isLoading
-                        ? const CircularProgressIndicator(color: Colors.white)
-                        : Text(
-                      'Check News',
-                      style: GoogleFonts.poppins(
-                        fontSize: 18,
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Verify breaking headlines, social posts, and articles with live news sources & Gemini AI.',
+                  style: AppTheme.bodyStyle(
+                    fontSize: 13.5,
+                    color: AppTheme.mutedInk,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInputCard(int charCount, int wordCount) {
+    return GlassCard(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Paste News Article or Headline',
+                style: AppTheme.bodyStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (charCount > 0)
+                TextButton.icon(
+                  onPressed: isLoading
+                      ? null
+                      : () {
+                          setState(() {
+                            newsController.clear();
+                          });
+                        },
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: AppTheme.mutedInk,
+                  ),
+                  label: Text(
+                    'Clear',
+                    style: AppTheme.bodyStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.mutedInk,
                     ),
                   ),
-                  const SizedBox(height: 20.0),
-                  const Divider(color: Colors.white30),
-                  const SizedBox(height: 10.0),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _buildTextButton(
-                        context,
-                        'View History',
-                        Icons.history,
-                        HistoryScreen(history: searchHistory),
-                      ),
-                      _buildTextButton(
-                        context,
-                        'About App',
-                        Icons.info_outline,
-                        const AboutScreen(),
-                      ),
-                    ],
+                  style: TextButton.styleFrom(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  const SizedBox(height: 10.0),
-                  _buildTextButton(
-                    context,
-                    'View News',
-                    Icons.article,
-                    const NewsScreen(),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+            ),
+            child: TextField(
+              controller: newsController,
+              maxLines: 5,
+              minLines: 4,
+              onChanged: (_) => setState(() {}),
+              style: AppTheme.bodyStyle(
+                fontSize: 15,
+                color: Colors.white,
+                height: 1.5,
+              ),
+              decoration: InputDecoration(
+                hintText: 'Paste the news article or claim here...',
+                hintStyle: AppTheme.bodyStyle(
+                  fontSize: 14.5,
+                  color: Colors.white.withValues(alpha: 0.65),
+                ),
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.all(16),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '$wordCount words • $charCount chars',
+                style: AppTheme.bodyStyle(
+                  fontSize: 12,
+                  color: AppTheme.mutedInk,
+                ),
+              ),
+              Text(
+                'Quick samples:',
+                style: AppTheme.bodyStyle(
+                  fontSize: 12,
+                  color: AppTheme.mutedInk,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _sampleClaims.map((sample) {
+              return ActionChip(
+                backgroundColor: Colors.white.withValues(alpha: 0.12),
+                side: BorderSide(color: Colors.white.withValues(alpha: 0.24)),
+                avatar: const Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 16,
+                  color: AppTheme.accentGold,
+                ),
+                label: Text(
+                  sample['label']!,
+                  style: AppTheme.bodyStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+                onPressed: isLoading
+                    ? null
+                    : () {
+                        setState(() {
+                          newsController.text = sample['text']!;
+                        });
+                      },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            height: 54,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: isLoading ? null : AppTheme.brandGradient,
+                color: isLoading ? Colors.white.withValues(alpha: 0.2) : null,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppTheme.crimsonRose.withValues(alpha: 0.35),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
                   ),
                 ],
+              ),
+              child: ElevatedButton.icon(
+                onPressed: isLoading ? null : checkNews,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                icon: isLoading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.fact_check_rounded, size: 22),
+                label: Text(
+                  isLoading ? 'Checking Live News...' : 'Check News',
+                  style: AppTheme.bodyStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
               ),
             ),
           ),
@@ -184,18 +420,124 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildTextButton(BuildContext context, String text, IconData icon, Widget screen) {
-    return TextButton.icon(
-      onPressed: () {
-        Navigator.push(context, MaterialPageRoute(builder: (context) => screen));
+  Widget _buildNavigationDock() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool wide = constraints.maxWidth > 620;
+        final cards = [
+          _buildDockCard(
+            title: 'View History',
+            subtitle: searchHistory.isEmpty
+                ? 'No checks yet'
+                : '${searchHistory.length} checked',
+            icon: Icons.history_rounded,
+            accent: AppTheme.accentGold,
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => HistoryScreen(history: searchHistory),
+                ),
+              );
+            },
+          ),
+          _buildDockCard(
+            title: 'View News',
+            subtitle: 'Browse Fake & True CSV',
+            icon: Icons.article_rounded,
+            accent: AppTheme.wireBlue,
+            onTap: _openArchives,
+          ),
+          _buildDockCard(
+            title: 'About App',
+            subtitle: 'How AI + RSS works',
+            icon: Icons.info_outline_rounded,
+            accent: AppTheme.realEmerald,
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const AboutScreen()),
+              );
+            },
+          ),
+        ];
+
+        if (wide) {
+          return Row(
+            children: [
+              Expanded(child: cards[0]),
+              const SizedBox(width: 12),
+              Expanded(child: cards[1]),
+              const SizedBox(width: 12),
+              Expanded(child: cards[2]),
+            ],
+          );
+        }
+        return Column(
+          children: [
+            cards[0],
+            const SizedBox(height: 10),
+            cards[1],
+            const SizedBox(height: 10),
+            cards[2],
+          ],
+        );
       },
-      icon: Icon(icon, color: Colors.white),
-      label: Text(
-        text,
-        style: GoogleFonts.poppins(
-          fontSize: 16,
-          color: Colors.white,
-          decoration: TextDecoration.underline,
+    );
+  }
+
+  Widget _buildDockCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color accent,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: GlassCard(
+        padding: const EdgeInsets.all(14),
+        borderRadius: 16,
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: accent, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: AppTheme.bodyStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: AppTheme.bodyStyle(
+                      fontSize: 12,
+                      color: AppTheme.mutedInk,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.arrow_forward_ios_rounded,
+              size: 14,
+              color: AppTheme.mutedInk,
+            ),
+          ],
         ),
       ),
     );

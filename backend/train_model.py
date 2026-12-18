@@ -1,3 +1,4 @@
+from pathlib import Path
 import pandas as pd
 import re
 import string
@@ -6,9 +7,12 @@ from sklearn.model_selection import train_test_split
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 
+BASE_DIR = Path(__file__).resolve().parent
+DATASETS_DIR = BASE_DIR.parent / "assets" / "datasets"
+
 # Load dataset
-data_fake = pd.read_csv(r"C:\Users\asus\Desktop\fackNewsDection\datasets\Fake.csv")
-data_true = pd.read_csv(r"C:\Users\asus\Desktop\fackNewsDection\datasets\True.csv")
+data_fake = pd.read_csv(DATASETS_DIR / "Fake.csv")
+data_true = pd.read_csv(DATASETS_DIR / "True.csv")
 
 # Assign class labels
 data_fake["class"] = 0
@@ -44,7 +48,9 @@ model = LogisticRegression()
 model.fit(xv_train, y_train)
 
 # Save model & vectorizer
-pickle.dump(model, open("model.pkl", "wb"))
-pickle.dump(vectorizer, open("vectorizer.pkl", "wb"))
+with open(BASE_DIR / "model.pkl", "wb") as model_file:
+    pickle.dump(model, model_file)
+with open(BASE_DIR / "vectorizer.pkl", "wb") as vec_file:
+    pickle.dump(vectorizer, vec_file)
 
 print("Model trained and saved!")
